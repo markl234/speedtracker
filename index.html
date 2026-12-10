@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Speed &amp; Location Tracker</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-2: #1c2638;
+      --border: #26334a;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.35);
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --radius: 14px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      width: 100%;
+    }
+
+    /* Header */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      gap: 8px;
+      z-index: 20;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+      transition: background 0.25s, box-shadow 0.25s;
+    }
+
+    .status-dot.live {
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+
+    .status-dot.sim {
+      background: var(--amber);
+      box-shadow: 0 0 10px var(--amber);
+    }
+
+    .status-dot.err {
+      background: var(--red);
+      box-shadow: 0 0 10px var(--red);
+    }
+
+    .status-text {
+      font-size: 0.85rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    button {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 11px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+
+    button:active {
+      transform: scale(0.96);
+    }
+
+    button.active {
+      background: var(--accent);
+      color: #06121f;
+      border-color: var(--accent);
+    }
+
+    button.sim-active {
+      background: var(--amber);
+      color: #1c1202;
+      border-color: var(--amber);
+    }
+
+    /* Alert Banner */
+    #alertBanner {
+      display: none;
+      background: rgba(239, 68, 68, 0.16);
+      border-bottom: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+      padding: 8px 14px;
+      font-size: 0.8rem;
+      line-height: 1.35;
+      z-index: 19;
+    }
+
+    #alertBanner.show {
+      display: block;
+    }
+
+    /* Main Content */
+    main {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .view {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+    }
+
+    .view.active {
+      display: flex;
+    }
+
+    /* --- MAP VIEW --- */
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #0d131d;
+    }
+
+    .map-overlay-top {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 500;
+      background: rgba(11, 15, 23, 0.86);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      min-width: 112px;
+      pointer-events: none;
+    }
+
+    .map-speed-val {
+      font-size: 2.2rem;
+      font-weight: 800;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+    }
+
+    .map-speed-unit {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-top: 2px;
+    }
+
+    .map-controls {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 500;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .map-controls button {
+      background: rgba(19, 26, 38, 0.92);
+      backdrop-filter: blur(6px);
+      padding: 9px 12px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    .pulsing-marker {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 6px var(--accent-glow);
+    }
+
+    /* --- SPEEDO / HUD VIEW --- */
+    #view-speedo {
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at center, #111b2e 0%, #070a10 75%);
+    }
+
+    #view-speedo.mirrored .hud-stage {
+      transform: scaleY(-1);
+    }
+
+    .hud-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      max-width: 460px;
+      text-align: center;
+      transition: transform 0.25s ease;
+    }
+
+    .hud-speed {
+      font-size: clamp(6rem, 28vw, 11rem);
+      font-weight: 800;
+      line-height: 0.92;
+      letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+      text-shadow: 0 0 36px var(--accent-glow);
+    }
+
+    .hud-unit {
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+
+    .hud-substats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      width: 100%;
+      margin-top: 28px;
+    }
+
+    .hud-stat {
+      background: rgba(19, 26, 38, 0.8);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 8px;
+    }
+
+    .hud-stat-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .hud-stat-val {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hud-toggles {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+      width: calc(100% - 28px);
+    }
+
+    /* --- TELEMETRY VIEW --- */
+    #view-telemetry {
+      overflow-y: auto;
+      padding: 14px;
+      gap: 12px;
+    }
+
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 13px;
+    }
+
+    .card.wide {
+      grid-column: span 2;
+    }
+
+    .card-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .card-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-top: 5px;
+      font-variant-numeric: tabular-nums;
+      word-break: break-word;
+    }
+
+    .card-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .trip-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .trip-actions button {
+      flex: 1;
+      padding: 11px;
+    }
+
+    /* Bottom Navigation */
+    nav {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 6px 8px calc(6px + var(--safe-bottom));
+      gap: 6px;
+      z-index: 20;
+    }
+
+    .nav-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 8px 4px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      border-radius: 10px;
+      font-size: 0.75rem;
+    }
+
+    .nav-btn.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.35);
+      color: var(--accent);
+    }
+
+    .nav-icon {
+      font-size: 1.1rem;
+      line-height: 1;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <span id="statusDot" class="status-dot"></span>
+        <span id="statusText" class="status-text">Waiting for GPS…</span>
+      </div>
+      <div class="header-actions">
+        <button id="unitBtn" title="Switch speed units">mph</button>
+        <button id="simBtn" title="Simulate a Yorkshire loop">Simulate</button>
+        <button id="pauseBtn" title="Pause or resume tracking">Pause</button>
+      </div>
+    </header>
+
+    <div id="alertBanner"></div>
+
+    <main>
+      <!-- VIEW 1: MAP -->
+      <section id="view-map" class="view active">
+        <div id="map"></div>
+
+        <div class="map-overlay-top">
+          <div id="mapSpeed" class="map-speed-val">0</div>
+          <div id="mapUnit" class="map-speed-unit">mph</div>
+        </div>
+
+        <div class="map-controls">
+          <button id="tileToggleBtn">Light Map</button>
+          <button id="recenterBtn">Re-centre</button>
+          <button id="clearTrailBtn">Clear Trail</button>
+        </div>
+      </section>
+
+      <!-- VIEW 2: SPEEDO / HUD -->
+      <section id="view-speedo" class="view">
+        <div class="hud-stage">
+          <div id="hudSpeed" class="hud-speed">0</div>
+          <div id="hudUnit" class="hud-unit">mph</div>
+
+          <div class="hud-substats">
+            <div class="hud-stat">
+              <div class="hud-stat-label">Max</div>
+              <div id="hudMax" class="hud-stat-val">0.0</div>
+            </div>
+            <div class="hud-stat">
+              <div class="hud-stat-label">Distance</div>
+              <div id="hudDist" class="hud-stat-val">0.00 mi</div>
+            </div>
+            <div class="hud-stat">
+              <div class="hud-stat-label">Heading</div>
+              <div id="hudHeading" class="hud-stat-val">--</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-toggles">
+          <button id="mirrorBtn">Mirror HUD</button>
+          <button id="wakeBtn">Keep Awake: Off</button>
+        </div>
+      </section>
+
+      <!-- VIEW 3: TELEMETRY -->
+      <section id="view-telemetry" class="view">
+        <div class="telemetry-grid">
+          <div class="card">
+            <div class="card-label">Current Speed</div>
+            <div id="telSpeed" class="card-value">0.0 mph</div>
+            <div id="telSource" class="card-sub">Source: --</div>
+          </div>
+          <div class="card">
+            <div class="card-label">Max Speed</div>
+            <div id="telMax" class="card-value">0.0 mph</div>
+            <div id="telAvg" class="card-sub">Avg: 0.0 mph</div>
+          </div>
+          <div class="card">
+            <div class="card-label">Trip Distance</div>
+            <div id="telDist" class="card-value">0.00 mi</div>
+            <div id="telTime" class="card-sub">Elapsed: 00:00</div>
+          </div>
+          <div class="card">
+            <div class="card-label">Heading</div>
+            <div id="telHeading" class="card-value">--</div>
+            <div id="telHeadingDeg" class="card-sub">--°</div>
+          </div>
+          <div class="card wide">
+            <div class="card-label">Coordinates (WGS84)</div>
+            <div id="telCoords" class="card-value">-- , --</div>
+            <div id="telAcc" class="card-sub">Accuracy: -- m</div>
+          </div>
+          <div class="card">
+            <div class="card-label">Altitude</div>
+            <div id="telAlt" class="card-value">-- m</div>
+            <div id="telAltAcc" class="card-sub">Alt acc: -- m</div>
+          </div>
+          <div class="card">
+            <div class="card-label">Last Fix</div>
+            <div id="telFix" class="card-value">--:--:--</div>
+            <div id="telPoints" class="card-sub">Track points: 0</div>
+          </div>
+        </div>
+
+        <div class="trip-actions">
+          <button id="resetTripBtn">Reset Trip</button>
+          <button id="wakeBtn2">Keep Awake: Off</button>
+        </div>
+      </section>
+    </main>
+
+    <nav>
+      <button class="nav-btn active" data-view="map">
+        <span class="nav-icon">🗺️</span>
+        <span>Map</span>
+      </button>
+      <button class="nav-btn" data-view="speedo">
+        <span class="nav-icon">⚡</span>
+        <span>Speedo</span>
+      </button>
+      <button class="nav-btn" data-view="telemetry">
+        <span class="nav-icon">📡</span>
+        <span>Telemetry</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <script>
+    (() => {
+      // --- State ---
+      const UNITS = [
+        { key: 'mph', label: 'mph', mult: 2.23693629, distLabel: 'mi', distMult: 0.000621371 },
+        { key: 'kmh', label: 'km/h', mult: 3.6, distLabel: 'km', distMult: 0.001 },
+        { key: 'kn',  label: 'knots', mult: 1.94384449, distLabel: 'nm', distMult: 0.000539957 }
+      ];
+
+      let unitIndex = 0; // Default: mph
+      let isPaused = false;
+      let isSimulating = false;
+      let isDarkMap = true;
+      let autoFollow = true;
+      let watchId = null;
+      let simTimer = null;
+      let wakeLock = null;
+      let wakeRequested = false;
+
+      // Trip telemetry
+      let lastFix = null;
+      let currentSpeedMs = 0;
+      let maxSpeedMs = 0;
+      let totalDistanceM = 0;
+      let tripStartTime = Date.now();
+      let speedSource = '--';
+      let currentHeading = null;
+      let currentAlt = null;
+      let currentAltAcc = null;
+      let currentAcc = null;
+      let trackCoords = [];
+
+      // --- DOM Elements ---
+      const statusDot = document.getElementById('statusDot');
+      const statusText = document.getElementById('statusText');
+      const alertBanner = document.getElementById('alertBanner');
+      const unitBtn = document.getElementById('unitBtn');
+      const simBtn = document.getElementById('simBtn');
+      const pauseBtn = document.getElementById('pauseBtn');
+      const tileToggleBtn = document.getElementById('tileToggleBtn');
+      const recenterBtn = document.getElementById('recenterBtn');
+      const clearTrailBtn = document.getElementById('clearTrailBtn');
+      const mirrorBtn = document.getElementById('mirrorBtn');
+      const wakeBtn = document.getElementById('wakeBtn');
+      const wakeBtn2 = document.getElementById('wakeBtn2');
+      const resetTripBtn = document.getElementById('resetTripBtn');
+      const viewSpeedo = document.getElementById('view-speedo');
+
+      const mapSpeed = document.getElementById('mapSpeed');
+      const mapUnit = document.getElementById('mapUnit');
+      const hudSpeed = document.getElementById('hudSpeed');
+      const hudUnit = document.getElementById('hudUnit');
+      const hudMax = document.getElementById('hudMax');
+      const hudDist = document.getElementById('hudDist');
+      const hudHeading = document.getElementById('hudHeading');
+
+      const telSpeed = document.getElementById('telSpeed');
+      const telSource = document.getElementById('telSource');
+      const telMax = document.getElementById('telMax');
+      const telAvg = document.getElementById('telAvg');
+      const telDist = document.getElementById('telDist');
+      const telTime = document.getElementById('telTime');
+      const telHeading = document.getElementById('telHeading');
+      const telHeadingDeg = document.getElementById('telHeadingDeg');
+      const telCoords = document.getElementById('telCoords');
+      const telAcc = document.getElementById('telAcc');
+      const telAlt = document.getElementById('telAlt');
+      const telAltAcc = document.getElementById('telAltAcc');
+      const telFix = document.getElementById('telFix');
+      const telPoints = document.getElementById('telPoints');
+
+      // --- Map Setup ---
+      const map = L.map('map', {
+        zoomControl: false,
+        attributionControl: true
+      }).setView([53.736, -1.399], 13);
+
+      const darkTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap &copy; CARTO'
+      });
+
+      const lightTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+      });
+
+      darkTiles.addTo(map);
+
+      const pulseIcon = L.divIcon({
+        className: '',
+        html: '<div class="pulsing-marker"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+      });
+
+      let posMarker = null;
+      let accCircle = null;
+      const trailLine = L.polyline([], {
+        color: '#38bdf8',
+        weight: 4,
+        opacity: 0.85
+      }).addTo(map);
+
+      map.on('dragstart', () => {
+        autoFollow = false;
+      });
+
+      // --- Helpers ---
+      function haversineMeters(lat1, lon1, lat2, lon2) {
+        const R = 6371000;
+        const toRad = d => (d * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLon = toRad(lon2 - lon1);
+        const a = Math.sin(dLat / 2) ** 2 +
+                  Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+        return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function computeBearing(lat1, lon1, lat2, lon2) {
+        const toRad = d => (d * Math.PI) / 180;
+        const toDeg = r => (r * 180) / Math.PI;
+        const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+        const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+                  Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+        return (toDeg(Math.atan2(y, x)) + 360) % 360;
+      }
+
+      function compassDir(deg) {
+        if (deg === null || isNaN(deg)) return '--';
+        const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+        return dirs[Math.round(deg / 45) % 8];
+      }
+
+      function formatDuration(ms) {
+        const totalSec = Math.max(0, Math.floor(ms / 1000));
+        const hrs = Math.floor(totalSec / 3600);
+        const mins = Math.floor((totalSec % 3600) / 60);
+        const secs = totalSec % 60;
+        const pad = n => String(n).padStart(2, '0');
+        return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+      }
+
+      function showAlert(msg) {
+        if (!msg) {
+          alertBanner.classList.remove('show');
+          alertBanner.textContent = '';
+          return;
+        }
+        alertBanner.textContent = msg;
+        alertBanner.classList.add('show');
+      }
+
+      function setStatus(state, text) {
+        statusDot.className = 'status-dot ' + state;
+        statusText.textContent = text;
+      }
+
+      function renderUI() {
+        const u = UNITS[unitIndex];
+        const speedVal = currentSpeedMs * u.mult;
+        const maxVal = maxSpeedMs * u.mult;
+        const distVal = totalDistanceM * u.distMult;
+        const elapsedSec = Math.max(1, (Date.now() - tripStartTime) / 1000);
+        const avgVal = (totalDistanceM / elapsedSec) * u.mult;
+
+        unitBtn.textContent = u.label;
+        mapSpeed.textContent = Math.round(speedVal);
+        mapUnit.textContent = u.label;
+
+        hudSpeed.textContent = Math.round(speedVal);
+        hudUnit.textContent = u.label;
+        hudMax.textContent = maxVal.toFixed(1);
+        hudDist.textContent = `${distVal.toFixed(2)} ${u.distLabel}`;
+        hudHeading.textContent = currentHeading !== null
+          ? `${compassDir(currentHeading)} ${Math.round(currentHeading)}°`
+          : '--';
+
+        telSpeed.textContent = `${speedVal.toFixed(1)} ${u.label}`;
+        telSource.textContent = `Source: ${speedSource}`;
+        telMax.textContent = `${maxVal.toFixed(1)} ${u.label}`;
+        telAvg.textContent = `Avg: ${avgVal.toFixed(1)} ${u.label}`;
+        telDist.textContent = `${distVal.toFixed(2)} ${u.distLabel}`;
+        telTime.textContent = `Elapsed: ${formatDuration(Date.now() - tripStartTime)}`;
+
+        if (currentHeading !== null) {
+          telHeading.textContent = compassDir(currentHeading);
+          telHeadingDeg.textContent = `${Math.round(currentHeading)}°`;
+        } else {
+          telHeading.textContent = '--';
+          telHeadingDeg.textContent = '--°';
+        }
+
+        if (lastFix) {
+          telCoords.textContent = `${lastFix.lat.toFixed(5)}, ${lastFix.lng.toFixed(5)}`;
+          telAcc.textContent = `Accuracy: ±${Math.round(currentAcc ?? 0)} m`;
+          telFix.textContent = new Date(lastFix.ts).toLocaleTimeString('en-GB');
+        }
+
+        telAlt.textContent = currentAlt !== null ? `${Math.round(currentAlt)} m` : '-- m';
+        telAltAcc.textContent = currentAltAcc !== null ? `Alt acc: ±${Math.round(currentAltAcc)} m` : 'Alt acc: -- m';
+        telPoints.textContent = `Track points: ${trackCoords.length}`;
+      }
+
+      // --- Position Handling ---
+      function handlePosition(lat, lng, speedMs, heading, accuracy, altitude, altitudeAccuracy, ts) {
+        if (isPaused) return;
+
+        let computedSpeed = 0;
+        let computedHeading = heading;
+
+        if (lastFix) {
+          const dt = (ts - lastFix.ts) / 1000;
+          const dist = haversineMeters(lastFix.lat, lastFix.lng, lat, lng);
+
+          // Filter GPS jitter when stationary
+          if (dist > Math.max(2, (accuracy || 10) * 0.25) && dt > 0) {
+            totalDistanceM += dist;
+            if (computedHeading === null || isNaN(computedHeading)) {
+              computedHeading = computeBearing(lastFix.lat, lastFix.lng, lat, lng);
+            }
+          }
+
+          if (speedMs !== null && !isNaN(speedMs) && speedMs >= 0) {
+            computedSpeed = speedMs;
+            speedSource = isSimulating ? 'Simulator' : 'GPS Doppler';
+          } else if (dt > 0.3) {
+            computedSpeed = dist > 2 ? dist / dt : 0;
+            speedSource = 'Haversine fallback';
+          }
+        } else if (speedMs !== null && !isNaN(speedMs) && speedMs >= 0) {
+          computedSpeed = speedMs;
+          speedSource = isSimulating ? 'Simulator' : 'GPS Doppler';
+        }
+
+        currentSpeedMs = computedSpeed < 0.3 ? 0 : computedSpeed;
+        if (currentSpeedMs > maxSpeedMs) maxSpeedMs = currentSpeedMs;
+        if (computedHeading !== null && !isNaN(computedHeading)) currentHeading = computedHeading;
+        currentAcc = accuracy;
+        currentAlt = altitude;
+        currentAltAcc = altitudeAccuracy;
+        lastFix = { lat, lng, ts };
+
+        // Update Map
+        const latLng = [lat, lng];
+        if (!posMarker) {
+          posMarker = L.marker(latLng, { icon: pulseIcon }).addTo(map);
+          accCircle = L.circle(latLng, {
+            radius: accuracy || 15,
+            color: '#38bdf8',
+            fillColor: '#38bdf8',
+            fillOpacity: 0.14,
+            weight: 1
+          }).addTo(map);
+          map.setView(latLng, 16);
+        } else {
+          posMarker.setLatLng(latLng);
+          accCircle.setLatLng(latLng);
+          accCircle.setRadius(accuracy || 15);
+          if (autoFollow) {
+            map.panTo(latLng, { animate: true, duration: 0.45 });
+          }
+        }
+
+        trackCoords.push(latLng);
+        if (trackCoords.length > 2000) trackCoords.shift();
+        trailLine.setLatLngs(trackCoords);
+
+        renderUI();
+      }
+
+      // --- Real GPS ---
+      function startGPS() {
+        stopSimulation();
+        if (!('geolocation' in navigator)) {
+          setStatus('err', 'Geolocation unavailable');
+          showAlert('This browser does not support Geolocation. Try Simulator mode to test.');
+          return;
+        }
+
+        if (window.location.protocol === 'file:') {
+          showAlert('Opened as a local file:// — Chrome on Android blocks GPS on file:// URLs. Serve via localhost or HTTPS, or tap Simulate to test.');
+        } else {
+          showAlert('');
+        }
+
+        setStatus('', 'Acquiring GPS…');
+        watchId = navigator.geolocation.watchPosition(
+          pos => {
+            showAlert('');
+            setStatus('live', `GPS Live (±${Math.round(pos.coords.accuracy)}m)`);
+            handlePosition(
+              pos.coords.latitude,
+              pos.coords.longitude,
+              pos.coords.speed,
+              pos.coords.heading,
+              pos.coords.accuracy,
+              pos.coords.altitude,
+              pos.coords.altitudeAccuracy,
+              pos.timestamp || Date.now()
+            );
+          },
+          err => {
+            setStatus('err', 'GPS Blocked / Error');
+            let msg = `GPS error (${err.code}): ${err.message}`;
+            if (err.code === 1) {
+              msg = 'Location permission denied. Ensure the page is served over http://localhost or https:// and allow Location in Chrome site settings.';
+            }
+            showAlert(msg);
+          },
+          {
+            enableHighAccuracy: true,
+            maximumAge: 1000,
+            timeout: 15000
+          }
+        );
+      }
+
+      function stopGPS() {
+        if (watchId !== null) {
+          navigator.geolocation.clearWatch(watchId);
+          watchId = null;
+        }
+      }
+
+      // --- Built-in Yorkshire Road Loop Simulator ---
+      const SIM_ROUTE = [
+        [53.7324, -1.4045], [53.7361, -1.4012], [53.7405, -1.3960],
+        [53.7452, -1.3910], [53.7498, -1.3845], [53.7520, -1.3752],
+        [53.7490, -1.3660], [53.7435, -1.3620], [53.7365, -1.3655],
+        [53.7305, -1.3735], [53.7270, -1.3840], [53.7285, -1.3955],
+        [53.7324, -1.4045]
+      ];
+      let simSeg = 0;
+      let simT = 0;
+
+      function startSimulation() {
+        stopGPS();
+        isSimulating = true;
+        simBtn.classList.add('sim-active');
+        simBtn.textContent = 'Stop Sim';
+        showAlert('');
+        setStatus('sim', 'Simulating Loop');
+
+        simTimer = setInterval(() => {
+          if (isPaused) return;
+          const p1 = SIM_ROUTE[simSeg];
+          const p2 = SIM_ROUTE[(simSeg + 1) % SIM_ROUTE.length];
+          const segDist = haversineMeters(p1[0], p1[1], p2[0], p2[1]);
+
+          // Vary speed realistically between ~22 mph and ~52 mph
+          const speedMs = 13 + 7 * Math.sin(Date.now() / 4500) + 3 * Math.cos(Date.now() / 1900);
+          const stepM = speedMs * 0.5; // 500ms tick
+          simT += stepM / Math.max(1, segDist);
+
+          if (simT >= 1) {
+            simT -= 1;
+            simSeg = (simSeg + 1) % (SIM_ROUTE.length - 1);
+          }
+
+          const a = SIM_ROUTE[simSeg];
+          const b = SIM_ROUTE[(simSeg + 1) % SIM_ROUTE.length];
+          const lat = a[0] + (b[0] - a[0]) * simT;
+          const lng = a[1] + (b[1] - a[1]) * simT;
+          const heading = computeBearing(a[0], a[1], b[0], b[1]);
+
+          handlePosition(lat, lng, speedMs, heading, 6, 42 + 6 * Math.sin(simSeg), 4, Date.now());
+        }, 500);
+      }
+
+      function stopSimulation() {
+        if (simTimer) {
+          clearInterval(simTimer);
+          simTimer = null;
+        }
+        isSimulating = false;
+        simBtn.classList.remove('sim-active');
+        simBtn.textContent = 'Simulate';
+      }
+
+      // --- Wake Lock ---
+      async function toggleWakeLock() {
+        if (!('wakeLock' in navigator)) {
+          showAlert('Screen Wake Lock is not supported in this browser context (requires localhost or HTTPS).');
+          return;
+        }
+        if (wakeRequested) {
+          wakeRequested = false;
+          if (wakeLock) {
+            await wakeLock.release();
+            wakeLock = null;
+          }
+          updateWakeButtons();
+        } else {
+          try {
+            wakeLock = await navigator.wakeLock.request('screen');
+            wakeRequested = true;
+            wakeLock.addEventListener('release', () => {
+              if (!wakeRequested) updateWakeButtons();
+            });
+            updateWakeButtons();
+          } catch (e) {
+            showAlert('Could not activate Keep Awake: ' + e.message);
+          }
+        }
+      }
+
+      function updateWakeButtons() {
+        const label = wakeRequested ? 'Keep Awake: On' : 'Keep Awake: Off';
+        [wakeBtn, wakeBtn2].forEach(btn => {
+          btn.textContent = label;
+          btn.classList.toggle('active', wakeRequested);
+        });
+      }
+
+      document.addEventListener('visibilitychange', async () => {
+        if (wakeRequested && document.visibilityState === 'visible') {
+          try {
+            wakeLock = await navigator.wakeLock.request('screen');
+          } catch (_) {}
+        }
+      });
+
+      // --- Controls ---
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.view;
+          document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b === btn));
+          document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${target}`));
+          if (target === 'map') {
+            setTimeout(() => map.invalidateSize(), 60);
+          }
+        });
+      });
+
+      unitBtn.addEventListener('click', () => {
+        unitIndex = (unitIndex + 1) % UNITS.length;
+        renderUI();
+      });
+
+      simBtn.addEventListener('click', () => {
+        if (isSimulating) {
+          stopSimulation();
+          startGPS();
+        } else {
+          startSimulation();
+        }
+      });
+
+      pauseBtn.addEventListener('click', () => {
+        isPaused = !isPaused;
+        pauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
+        pauseBtn.classList.toggle('active', isPaused);
+        if (isPaused) {
+          setStatus('', 'Paused');
+        } else {
+          setStatus(isSimulating ? 'sim' : 'live', isSimulating ? 'Simulating Loop' : 'GPS Live');
+        }
+      });
+
+      tileToggleBtn.addEventListener('click', () => {
+        isDarkMap = !isDarkMap;
+        if (isDarkMap) {
+          map.removeLayer(lightTiles);
+          darkTiles.addTo(map);
+          tileToggleBtn.textContent = 'Light Map';
+        } else {
+          map.removeLayer(darkTiles);
+          lightTiles.addTo(map);
+          tileToggleBtn.textContent = 'Dark Map';
+        }
+      });
+
+      recenterBtn.addEventListener('click', () => {
+        autoFollow = true;
+        if (lastFix) {
+          map.setView([lastFix.lat, lastFix.lng], Math.max(map.getZoom(), 16), { animate: true });
+        }
+      });
+
+      clearTrailBtn.addEventListener('click', () => {
+        trackCoords = [];
+        trailLine.setLatLngs([]);
+        renderUI();
+      });
+
+      mirrorBtn.addEventListener('click', () => {
+        const mirrored = viewSpeedo.classList.toggle('mirrored');
+        mirrorBtn.classList.toggle('active', mirrored);
+      });
+
+      wakeBtn.addEventListener('click', toggleWakeLock);
+      wakeBtn2.addEventListener('click', toggleWakeLock);
+
+      resetTripBtn.addEventListener('click', () => {
+        maxSpeedMs = 0;
+        totalDistanceM = 0;
+        tripStartTime = Date.now();
+        trackCoords = [];
+        trailLine.setLatLngs([]);
+        renderUI();
+      });
+
+      // Keep elapsed timer ticking
+      setInterval(() => {
+        if (!isPaused) {
+          telTime.textContent = `Elapsed: ${formatDuration(Date.now() - tripStartTime)}`;
+        }
+      }, 1000);
+
+      // Boot
+      renderUI();
+      startGPS();
+    })();
+  </script>
+</body>
+</html>
